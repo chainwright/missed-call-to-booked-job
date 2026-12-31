@@ -11,3 +11,4 @@ with P(5) as ex:
 for p,g in zip(ps,got): print(p[-2:],g)
 print('BOOKED:',sum(g.startswith('Booked') for g in got))
 w=ps[[g.startswith('Booked') for g in got].index(True)]; print('sends 1 again:',text(w,'1')); print('moves it:',text(w,'can we do monday afternoon instead')); print(text(w,'1')); print('asks:',text(w,'what time are you coming?'))
+with P(5) as ex: list(ex.map(lambda p: text(p,'cancel my visit'),ps))  # give the times back
