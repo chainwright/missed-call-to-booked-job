@@ -7,7 +7,8 @@ const nodes = JSON.parse(readFileSync(new URL('../missed-call-to-booked-job.json
 const step = name => new Function('DateTime', '$', '$input', '$json', nodes.find(n => n.name === name).parameters.jsCode)
 const S = Object.fromEntries(['Open times', 'Read the call', 'Should we text', 'New lead', 'Read the reply', 'Gather', 'Decide', 'Did we get it', 'Lead to save'].map(n => [n, step(n)]))
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
-const SAY = ['1', '2', '3', '4', '1.', '2)', 'the first one', 'second', '9am', 'monday', 'tuesday morning', 'any day', 'afternoon pls', 'ok', 'thanks', 'yes', 'no', 'how much is it', 'who is this', 'clogged drain', 'burst pipe!!', 'i smell gas', 'CANCEL VISIT', 'cancel visit', 'cancel', 'STOP', 'stop', 'start', 'START', '🙂', '', 'can we move it', 'wrong number', 'is it still on?', 'call me', 'the 5th', 'last one', 'maybe 2', 'not 1']
+const PLACES = ['12 Oak Street', '12 oak st apt 4', 'Sam Lee, 48 N Maple Ave', '9 Elm Ct, gate code 1188', '200 W 5th St']
+const SAY = ['1', ...PLACES, '2', '3', '4', '1.', '2)', 'the first one', 'second', '9am', 'monday', 'tuesday morning', 'any day', 'afternoon pls', 'ok', 'thanks', 'yes', 'no', 'how much is it', 'who is this', 'clogged drain', 'burst pipe!!', 'i smell gas', 'CANCEL VISIT', 'cancel visit', 'cancel', 'STOP', 'stop', 'start', 'START', '🙂', '', 'can we move it', 'wrong number', 'is it still on?', 'call me', 'the 5th', 'last one', 'maybe 2', 'not 1']
 
 function town (seed, print) {
   let a = seed * 2654435761 % 2 ** 32; const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2 ** 32 }
@@ -28,10 +29,10 @@ function town (seed, print) {
     const output = asks ? model(g) : undefined; let d = got.Decide = run('Decide', got, [output ? { output } : {}])
     if (d.take) {
       const s = slots.find(s => s.slot_id === d.take), free = s?.taken_by === 'free'; if (free) s.taken_by = phone
-      got['Take it if free'] = free ? { ...s } : {}; d = got['Did we get it'] = run('Did we get it', got, [{ ...s }]); if (d.got) { calendar.set('e' + ++events, { phone, slot: d.take }); got['Put in calendar'] = { id: 'e' + events } }
+      got['Take it if free'] = free ? { ...s } : {}; d = got['Did we get it'] = run('Did we get it', got, [{ ...s }]); if (d.got) { calendar.set('e' + ++events, { phone, slot: d.take, address: d.lead.address }); got['Put in calendar'] = { id: 'e' + events } }
     }
     if (d.free) { const s = slots.find(s => s.slot_id === d.free && s.taken_by === phone); if (s) s.taken_by = 'free'; calendar.delete(got['Find lead'].event_id) }
-    const before = got['Find lead']; leads[phone] = { ...leads[phone], ...run('Lead to save', got) }; log(phone.slice(-1) + ':', JSON.stringify(Body), output ? JSON.stringify(output) : asks ? '(the model is down)' : '', '\n            →', d.reply || '(nothing)', d.tell ? ' [owner told]' : ''); check(phone, Body, d, before); return d
+    const before = got['Find lead']; leads[phone] = { ...leads[phone], ...run('Lead to save', got) }; const l = leads[phone]; if (l.event_id && l.event_id === before.event_id && l.address && l.address !== before.address && calendar.has(l.event_id)) calendar.get(l.event_id).address = l.address; log(phone.slice(-1) + ':', JSON.stringify(Body), output ? JSON.stringify(output) : asks ? '(the model is down)' : '', '\n            →', d.reply || '(nothing)', d.tell ? ' [owner told]' : ''); check(phone, Body, d, before); return d
   }
   const ahead = id => id && DateTime.fromFormat(id, 'yyyyLLdd-HHmm') > DateTime.now(), name = id => DateTime.fromFormat(id, 'yyyyLLdd-HHmm').toFormat('ccc LLL d, h:mm a')
   const check = (phone, body, d, before) => {
@@ -39,6 +40,7 @@ function town (seed, print) {
     must(!/undefined|null|NaN|Invalid|\[object/.test(r), 'words: ' + r)
     must(held.length <= 1, 'one person holds ' + held.length + ' times'); must(held.map(s => s.slot_id).join() === (ahead(l.slot_id) ? l.slot_id : ''), 'the table and the person disagree about the visit')
     must(cal.map(e => e.slot).join() === held.map(s => s.slot_id).join(), 'the calendar and the table disagree')
+    must(cal.every(e => (e.address || '') === (l.address || '')), 'the plumber is sent to the wrong address: ' + JSON.stringify([cal.map(e => e.address), l.address])); if (/^Booked/.test(r)) must(l.address ? r.includes(l.address) : /What address/.test(r), 'booked, and nobody knows where to go: ' + r)
     must(before.stage !== 'stopped' || !r || /^\W*(un)?start\W*$/i.test(body) || /^\W*stop\W*$/i.test(body), 'a text after STOP'); must(!/\b(person|team) will|getting a person|passed this to/i.test(r) || d.tell, 'promised a person, owner not told: ' + r)
     if (/^cancel visit$/i.test(body)) must(!held.length, '"Reply CANCEL VISIT" was done as told, and the visit stands: ' + r); if (/^Your visit is cancelled/.test(r)) must(!held.length, 'said cancelled, the visit stands'); if (/^(Booked|You are all set|Your visit is booked)/.test(r)) must(held.length && r.includes(name(held[0].slot_id)), 'said booked, it is not')
     if (/Reply with a number|Which one works/.test(r)) { const shown = (r.match(/\d\) /g) || []).length; must(shown && shown === l.offered.split(',').length, 'offered a list and did not remember it') }
@@ -55,7 +57,9 @@ function town (seed, print) {
     if (leads[p]?.stage === 'stopped') { const d = text(p, 'START', good({})); must(d.reply, 'START after STOP, and nothing comes back') } else missed(p)
     const had = ahead(leads[p].slot_id); let d = text(p, 'clogged drain, any day works', good({ service: 'clogged drain' })); must(/1\) /.test(d.reply), 'asked for a visit, no times came: ' + d.reply)
     const down = rnd() < .5 ? () => undefined : good({ intent: 'cancel' }); d = text(p, '1', good({})); must(/^Booked: /.test(d.reply), (had ? 'moving a visit, ' : '') + '"Reply with a number", the number was sent, and: ' + d.reply)
-    must(/Reply CANCEL VISIT/.test(d.reply), 'no way out is named'); d = text(p, 'CANCEL VISIT', down); must(/^Your visit is cancelled/.test(d.reply), '"Reply CANCEL VISIT" was done as told, and: ' + d.reply)
+    must(/Reply CANCEL VISIT/.test(d.reply), 'no way out is named')
+    const where = any(PLACES); if (/What address/.test(d.reply)) { d = text(p, where, rnd() < .5 ? () => undefined : messy); must(/^Thanks, I have put /.test(d.reply) && where.includes(leads[p].address), '"What address should we come to?" was answered, and: ' + d.reply) }
+    d = text(p, 'CANCEL VISIT', down); must(/^Your visit is cancelled/.test(d.reply), '"Reply CANCEL VISIT" was done as told, and: ' + d.reply)
     return null
   } catch (e) { return e.message } finally { Settings.now = () => Date.now() }
 }

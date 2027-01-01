@@ -93,6 +93,10 @@
             {
               "name": "event_id",
               "type": "string"
+            },
+            {
+              "name": "address",
+              "type": "string"
             }
           ]
         },
@@ -448,7 +452,7 @@
     {
       "parameters": {
         "content": "## 2. They text back\nPoint the Twilio incoming message webhook here. People send two texts in a row, so one person is handled one message at a time: the next one waits its turn. The model only reads the message: what they want, which day, is it urgent. It never writes a time and never books. The code picks from the open times, and a time is taken only if it is still free at that second.\nWhen a person is needed, the owner gets a text. That step is switched off here: put in your number and turn it on.",
-        "width": 4760,
+        "width": 5160,
         "height": 720,
         "color": 6
       },
@@ -871,7 +875,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// The model only filled in fields. Everything that costs the business money is decided here.\nconst g = $('Gather').first().json;\n// Which offered time do their own words point at? The model may guess a choice nobody made, so it does not get to pick.\n// Exactly one time must fit everything they said. If two fit, or none, we ask again: a wrong visit costs more than one more text.\nfunction named(text, ids) {\n  let t = ' ' + text.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/['’]/g, '').replace(/a las? /g, 'at ').replace(/ y media\\b/g, ':30') + ' ';\n  if (/\\b(maybe|might|idk|lemme|let (me|u|you)|check|not sure|another|other|else|next week|after|before|until|till|by|sooner|today|tonight|tomorrow|tmrw|hoy|leave|instead|wait|or|o)\\b|^\\W*(how|what|when|who|why|cuanto|quien|is there|do you|do u|can (you|u|i|we)|is|are|does|will|would)\\b/.test(t)) return 0;\n  // A part of the message that says no to a time says nothing about the others\n  t = t.split(/[,.;!?](?!\\d)|\\bso\\b|\\bbut\\b|\\bpero\\b/).filter(c => !/\\b(cant|cannot|wont|dont|doesnt|isnt|not|none|neither|nothing|never|bad|no (good|puedo|way|longer))\\b/.test(c)).join(' , ');\n  const slots = ids.map((id, i) => ({ n: i + 1, d: DateTime.fromFormat(id, 'yyyyLLdd-HHmm') }));\n  let fit = slots, said = false;\n  const keep = f => { said = true; fit = fit.filter(f); };\n  const end = '(?= *($|,|\\\\)|[^\\\\w ]|(pls|plz|please|porfa\\\\w*|por favor|thanks|thx|gracias|works?|is|esta|sounds|would|for me|ok|okay|good|fine|it is|one|time|slot|option|opcion|my|its|and|ill|im|see)\\\\b))';\n  const lead = '^[^a-z0-9]*(?:(?:hi|hey|ok|okay|yes|yea|yeah|yep|sure|si|lets do|lets go with|go with|ill take|i want|i choose|put me down for|book|do|the|option|optoin|opcion|number|numero|num|no|la|el)\\\\b[ #:,]*)*';\n  const words = [['1', 'one', 'uno', 'una', 'first', '1st', 'primer[oa]?'], ['2', 'two', 'dos', 'second', 'secnd', '2nd', 'segund[oa]'], ['3', 'three', 'tres', 'third', '3rd', 'tercer[oa]?']];\n  const n = words.findIndex(w => new RegExp(lead + '(' + w.join('|') + ')\\\\b' + end).test(t) || new RegExp('\\\\b(the|la|el) (' + w.slice(1).join('|') + ') ?(one|option|opcion|slot|time|,|$)').test(t.trim()));\n  if (n >= 0) keep(s => s.n === n + 1);\n  if (/\\b(earliest|soonest|first thing)\\b/.test(t)) keep(s => s.n === 1);\n  if (/\\b(the )?(last|latest) (one|time|slot|option)\\b/.test(t)) keep(s => s.n === ids.length);\n  if (/\\bmiddle one\\b/.test(t) && ids.length === 3) keep(s => s.n === 2);\n  // A date: the 6th, jan 6\n  for (const m of t.matchAll(/\\bthe (\\d{1,2})(st|nd|rd|th)\\b(?! (floor|st|street|ave))|\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\\d{1,2})\\b/g)) keep(s => s.d.day === Number(m[1] || m[4]));\n  // Hours: 9am, 9:00, 1130, at 9, 9 oclock\n  for (const m of t.matchAll(/\\b(at )?(\\d{1,2})(?::?([0134][05]))?(?![\\d/-]) ?(am|pm|a\\.m|p\\.m|oclock)?\\b/g)) {\n    const h = Number(m[2]), min = Number(m[3] || 0);\n    if (h < 1 || h > 12 || !(m[1] || m[3] || m[4])) continue;\n    keep(s => s.d.hour % 12 === h % 12 && s.d.minute === min && (!/^[ap]/.test(m[4] || '') || (s.d.hour >= 12) === m[4].startsWith('p')));\n  }\n  const days = [['mon(day)?s?', 'lunes'], ['tue(s|sday|sdays)?', 'martes'], ['wed(s|nesday|ensday|nsday|nesdays)?', 'wensday', 'miercoles'], ['thu(r|rs|rsday)?', 'jueves'], ['fri(day)?', 'viernes'], ['sat(urday)?', 'sabado'], ['sun(day)?', 'domingo']];\n  const asked = days.map((w, i) => new RegExp('\\\\b(' + w.join('|') + ')\\\\b').test(t) ? i + 1 : 0).filter(Boolean);\n  if (asked.length) keep(s => asked.includes(s.d.weekday));\n  if (/\\bmorning\\b|\\bmanana\\b/.test(t)) keep(s => s.d.hour < 12);\n  if (/\\bafternoon\\b|\\btarde\\b/.test(t)) keep(s => s.d.hour >= 12);\n  return said && fit.length === 1 ? fit[0].n : 0;\n}\n// Picking a time needs no model, so it still books when the model is down\nconst bare = g.text.match(/^\\W*([1-3])\\W*$/);\nconst told = bare ? Number(bare[1]) : g.offered.length ? named(g.text, g.offered) : 0;\nconst seen = $input.first().json.output || (told && g.offered.length ? { intent: 'book', service: '', choice: 0, day: '', part: '', emergency: false } : null);\nconst old = { ...(g.lead || {}) }, open = g.open;\n// A visit that is already over is history: a new job must not free it or take it off the calendar\nif (old.slot_id && DateTime.fromFormat(old.slot_id, 'yyyyLLdd-HHmm') <= DateTime.now()) old.slot_id = old.service = '';\nconst lead = { phone: g.phone, stage: old.stage || 'texted', service: old.service || '', offered: old.offered || '', slot_id: old.slot_id || '', misses: Number(old.misses || 0), last_text: DateTime.now().toISO(), last_call: old.last_call || '' };\n// tell: the owner gets a text every time we promise a person, and for every picture\nconst out = (reply, change = {}, extra = {}) => [{ json: { tell: !!g.picture || ['person', 'urgent'].includes(change.stage), reply, take: '', free: '', before: lead.slot_id, lead: { ...lead, ...change }, ...extra } }];\nconst list = slots => slots.map((s, i) => (i + 1) + ') ' + s.label).join(', ');\nconst offer = (slots, first) => out(first + list(slots) + '. Reply with a number.', { stage: 'offered', offered: slots.map(s => s.slot_id).join(','), misses: 0, service: lead.service });\nconst person = (reply, stage = 'person') => out(reply, { stage });\n\n// Our own text says \"Reply CANCEL VISIT\", so those words cancel whatever the model thinks, when it is down, and after a STOP (then without a text back)\nif (lead.slot_id && /^\\W*cancel (my |the )?(visit|appointment)\\W*$/i.test(g.text)) return out(old.stage === 'stopped' ? '' : 'Your visit is cancelled. Text us any time to book again.', { stage: old.stage === 'stopped' ? 'stopped' : 'cancelled', slot_id: '', offered: '' }, { free: lead.slot_id });\nif (g.stop) return out('You will not get any more texts from us.', { stage: 'stopped' });\nif (old.stage === 'stopped' && g.start) return out('You are back on. What do you need done, and what day suits you?', { stage: 'texted' });\nif (old.stage === 'stopped') return out('', {}, { tell: false });\nif (!g.text) return g.picture ? person('Got your picture, thanks. A person will look at it and text you back today. If you would like a visit, tell me what day suits you.') : out('', {});\nif (!seen) return person('Thanks, I have passed this to the team. A person will text you back today.');\n// Asked for no day, the model tends to answer with today. Today is always \"the soonest you have\".\nconst today = DateTime.now().toFormat('cccc').toLowerCase();\nif (/\\bany ?(day|time)\\b|\\bwhenever\\b/.test(g.text.toLowerCase())) seen.day = '';\nif (seen.day === today && !g.text.toLowerCase().includes(today.slice(0, 3))) seen.day = '';\nif (seen.service) lead.service = String(seen.service).slice(0, 80);\n\n// Nothing but emoji or punctuation: ask once, then hand over\nif (!/[\\p{L}\\p{N}]/u.test(g.text)) { seen.intent = 'unclear'; seen.day = seen.part = ''; seen.choice = 0; seen.emergency = false; }\n// Danger words win even when the model misses them; a slow leak is a normal job\nconst t = g.text.toLowerCase();\nconst danger = /(smell|leak)\\w*[^.!?]{0,20}\\bgas\\b|\\bgas\\b[^.!?]{0,12}(leak|smell)|burst|flooding|flooded|gushing|pouring (in|out|from|through)|water everywhere|sewage/.test(t) && !/\\b(no|not|isn't|isnt|stopped)\\b[^.!?]{0,15}(flood|burst|gas|sewage|gushing)|last (week|month|year)|yesterday/.test(t);\nif (seen.emergency || danger) return person('This sounds urgent, so I am getting a person to call you now. If you smell gas or anyone is in danger, leave the house and call 911 first.', 'urgent');\nif (/^\\W*who('s| is| are|s)? (this|you|dis)/.test(t)) return out('This is Harbor Plumbing. You called us and we missed it. What do you need done, and what day suits you?', {});\nif (/how much|\\bprices?\\b|\\bcost|\\bcharge|\\bquote|\\bestimate|\\brates?\\b|\\bfees?\\b/.test(t) && !(told && g.offered.length)) return person('I do not want to guess a price. A person will text you one today. If you would like a visit as well, just tell me a day.');\nif (seen.intent === 'person') return person('Of course. A person will call you back today.');\nif (seen.intent === 'wrong_number') return out('No problem, sorry about that. You will not hear from us again.', { stage: 'stopped' });\nif (seen.intent === 'cancel') return lead.slot_id\n  ? out('Your visit is cancelled. Text us any time to book again.', { stage: 'cancelled', slot_id: '', offered: '' }, { free: lead.slot_id })\n  : out('There is no visit booked under this number, so nothing to cancel.', {});\n\nconst pick = told;\nif (pick >= 1 && g.offered.length) {\n  const slot = open.find(s => s.slot_id === g.offered[pick - 1]);\n  if (slot) return out('Booked: ' + slot.label + (lead.service ? ', ' + lead.service : '') + '. Reply CANCEL VISIT if your plans change.', { stage: 'booked', slot_id: slot.slot_id, offered: '', misses: 0 }, { take: slot.slot_id, starts: slot.starts, free: lead.slot_id });\n  if (g.offered[pick - 1] && open.length) {\n    const when = id => DateTime.fromFormat(id, 'yyyyLLdd-HHmm').toMillis(), want = when(g.offered[pick - 1]);\n    const near = [...open].sort((a, b) => Math.abs(when(a.slot_id) - want) - Math.abs(when(b.slot_id) - want)).slice(0, 3).sort((a, b) => a.starts.localeCompare(b.starts));\n    return offer(near, 'Sorry, that time was just taken. I still have ');\n  }\n}\nconst booked = lead.slot_id && DateTime.fromFormat(lead.slot_id, 'yyyyLLdd-HHmm').toFormat('ccc LLL d, h:mm a');\nif (bare && booked) return out('You are all set: ' + booked + '. Reply CANCEL VISIT if your plans change.', {});\nif (bare && !g.offered.length && open.length) return offer(open.slice(0, 3), 'Here is what I have open: ');\nif (!open.length) return person('We are fully booked this week. A person will text you with the next opening.');\n\n// They added a detail or said thanks, and named no time and no new day: the same times still stand\nconst still = g.offered.map(id => open.find(s => s.slot_id === id)).filter(Boolean);\nconst thanks = /^\\W*(ok|okay|k|yes|yeah|yep|sure|thanks|thank (you|u)|thx|ty|great|perfect|gracias|sounds good)\\b[^\\d?]{0,20}$/.test(t);\nif (still.length && !seen.day && !seen.part && (thanks || seen.intent === 'book')) return offer(still, thanks ? 'Which one works for you? ' : 'Got it. Which one works for you? ');\nif (seen.intent === 'book' || seen.day || seen.part) {\n  const fit = open.filter(s => (!seen.day || s.day === seen.day) && (!seen.part || s.part === seen.part));\n  if (fit.length) return offer(fit.slice(0, 3), 'I can do ');\n  const near = open.filter(s => !seen.part || s.part === seen.part), asked = [seen.day, seen.part].filter(Boolean).join(' ');\n  return offer((near.length ? near : open).slice(0, 3), 'Nothing open ' + asked.replace(/^./, c => /day/.test(asked) ? c.toUpperCase() : c) + ', sorry. The closest I have is ');\n}\nif (seen.intent === 'question' && lead.slot_id) return out('Your visit is booked for ' + DateTime.fromFormat(lead.slot_id, 'yyyyLLdd-HHmm').toFormat('ccc LLL d, h:mm a') + '. If you asked about something else, a person will answer you today.', { stage: 'person' });\nif (seen.intent === 'question') return person('Good question, I do not want to guess. A person will answer you today. If you would like a visit, just tell me a day.');\nreturn lead.misses >= 1\n  ? person('Let me get a person to help. They will text you today.')\n  : out('Sorry, I did not get that. What do you need done, and what day suits you?', { misses: lead.misses + 1 });"
+        "jsCode": "// The model only filled in fields. Everything that costs the business money is decided here.\nconst g = $('Gather').first().json;\n// Which offered time do their own words point at? The model may guess a choice nobody made, so it does not get to pick.\n// Exactly one time must fit everything they said. If two fit, or none, we ask again: a wrong visit costs more than one more text.\nfunction named(text, ids) {\n  let t = ' ' + text.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/['’]/g, '').replace(/a las? /g, 'at ').replace(/ y media\\b/g, ':30') + ' ';\n  if (/\\b(maybe|might|idk|lemme|let (me|u|you)|check|not sure|another|other|else|next week|after|before|until|till|by|sooner|today|tonight|tomorrow|tmrw|hoy|leave|instead|wait|or|o)\\b|^\\W*(how|what|when|who|why|cuanto|quien|is there|do you|do u|can (you|u|i|we)|is|are|does|will|would)\\b/.test(t)) return 0;\n  // A part of the message that says no to a time says nothing about the others\n  t = t.split(/[,.;!?](?!\\d)|\\bso\\b|\\bbut\\b|\\bpero\\b/).filter(c => !/\\b(cant|cannot|wont|dont|doesnt|isnt|not|none|neither|nothing|never|bad|no (good|puedo|way|longer))\\b/.test(c)).join(' , ');\n  const slots = ids.map((id, i) => ({ n: i + 1, d: DateTime.fromFormat(id, 'yyyyLLdd-HHmm') }));\n  let fit = slots, said = false;\n  const keep = f => { said = true; fit = fit.filter(f); };\n  const end = '(?= *($|,|\\\\)|[^\\\\w ]|(pls|plz|please|porfa\\\\w*|por favor|thanks|thx|gracias|works?|is|esta|sounds|would|for me|ok|okay|good|fine|it is|one|time|slot|option|opcion|my|its|and|ill|im|see)\\\\b))';\n  const lead = '^[^a-z0-9]*(?:(?:hi|hey|ok|okay|yes|yea|yeah|yep|sure|si|lets do|lets go with|go with|ill take|i want|i choose|put me down for|book|do|the|option|optoin|opcion|number|numero|num|no|la|el)\\\\b[ #:,]*)*';\n  const words = [['1', 'one', 'uno', 'una', 'first', '1st', 'primer[oa]?'], ['2', 'two', 'dos', 'second', 'secnd', '2nd', 'segund[oa]'], ['3', 'three', 'tres', 'third', '3rd', 'tercer[oa]?']];\n  const n = words.findIndex(w => new RegExp(lead + '(' + w.join('|') + ')\\\\b' + end).test(t) || new RegExp('\\\\b(the|la|el) (' + w.slice(1).join('|') + ') ?(one|option|opcion|slot|time|,|$)').test(t.trim()));\n  if (n >= 0) keep(s => s.n === n + 1);\n  if (/\\b(earliest|soonest|first thing)\\b/.test(t)) keep(s => s.n === 1);\n  if (/\\b(the )?(last|latest) (one|time|slot|option)\\b/.test(t)) keep(s => s.n === ids.length);\n  if (/\\bmiddle one\\b/.test(t) && ids.length === 3) keep(s => s.n === 2);\n  // A date: the 6th, jan 6\n  for (const m of t.matchAll(/\\bthe (\\d{1,2})(st|nd|rd|th)\\b(?! (floor|st|street|ave))|\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\\d{1,2})\\b/g)) keep(s => s.d.day === Number(m[1] || m[4]));\n  // Hours: 9am, 9:00, 1130, at 9, 9 oclock\n  for (const m of t.matchAll(/\\b(at )?(\\d{1,2})(?::?([0134][05]))?(?![\\d/-]) ?(am|pm|a\\.m|p\\.m|oclock)?\\b/g)) {\n    const h = Number(m[2]), min = Number(m[3] || 0);\n    if (h < 1 || h > 12 || !(m[1] || m[3] || m[4])) continue;\n    keep(s => s.d.hour % 12 === h % 12 && s.d.minute === min && (!/^[ap]/.test(m[4] || '') || (s.d.hour >= 12) === m[4].startsWith('p')));\n  }\n  const days = [['mon(day)?s?', 'lunes'], ['tue(s|sday|sdays)?', 'martes'], ['wed(s|nesday|ensday|nsday|nesdays)?', 'wensday', 'miercoles'], ['thu(r|rs|rsday)?', 'jueves'], ['fri(day)?', 'viernes'], ['sat(urday)?', 'sabado'], ['sun(day)?', 'domingo']];\n  const asked = days.map((w, i) => new RegExp('\\\\b(' + w.join('|') + ')\\\\b').test(t) ? i + 1 : 0).filter(Boolean);\n  if (asked.length) keep(s => asked.includes(s.d.weekday));\n  if (/\\bmorning\\b|\\bmanana\\b/.test(t)) keep(s => s.d.hour < 12);\n  if (/\\bafternoon\\b|\\btarde\\b/.test(t)) keep(s => s.d.hour >= 12);\n  return said && fit.length === 1 ? fit[0].n : 0;\n}\n// The address is read by code too. A street with a number counts any time; once we have asked for it, \"12 Oak\" or \"the blue house on Elm Street\" will do.\nfunction place(text, asked) {\n  const kind = 'street|st|avenue|ave|av|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl|circle|cir|terrace|ter|trail|trl|parkway|pkwy|highway|hwy|square|sq|loop|alley|row|broadway';\n  const small = '(?!(?:am|pm|by|the|on|in|of|to|a|is|it|its|my|at|and|or|for|from|we|you|i|can|no|please|pls|works?|leaks?|drains?|sinks?|toilets?|days?|hours?|mins?|minutes|people|out|all|this|that|half)\\\\b)';\n  const m = text.match(new RegExp('(?:\\\\b(?:apt|apartment|unit|suite|ste|flat|floor)\\\\.?\\\\s*#?[\\\\w-]+,?\\\\s+)?\\\\b\\\\d{1,6}[a-z]?(?:-\\\\d+)?,?\\\\s+(?:(?:' + small + \"[\\\\w.'’-]+\\\\s+){1,4}?(?:\" + kind + ')\\\\b|broadway\\\\b|(?:avenue|ave|highway|hwy|route|rt|county road)\\\\s+\\\\w+)', 'i'));\n  if (m) {\n    const rest = text.slice(m.index + m[0].length).match(/^[^!?;\\n]*/)[0].split(/[\\s,.]*\\b(?:and|but|please|pls|thanks?|thx|because|any|asap|anytime|whenever|next|this|my|is|can|could|on|at|by|for|today|tomorrow|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|morning|afternoon)\\b/i)[0];\n    return (m[0] + rest).slice(0, 100).replace(/[\\s,.]+$/, '');\n  }\n  if (!asked || text.length > 120 || /\\b(am|pm|o'?clock|(mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|tonight|morning|afternoon|later|noon|dollars?|minutes?|hours?|days?|weeks?)\\b|\\d:\\d|[?$]/i.test(text)) return '';\n  return /\\d[a-z]?,?\\s+[a-z]{2,}/i.test(text) || new RegExp('[a-z]{2,}\\\\s+(?:' + kind + ')\\\\b', 'i').test(text) ? text.replace(/\\s+/g, ' ').replace(/^\\W+|[\\s,.]+$/g, '') : '';\n}\n// Picking a time needs no model, so it still books when the model is down\nconst bare = g.text.match(/^\\W*([1-3])\\W*$/);\nconst street = place(g.text, false);\nconst told = bare ? Number(bare[1]) : g.offered.length ? named(g.text.replace(street, ' '), g.offered) : 0;\nconst seen = $input.first().json.output || (told && g.offered.length ? { intent: 'book', service: '', choice: 0, day: '', part: '', emergency: false } : null);\nconst old = { ...(g.lead || {}) }, open = g.open;\n// A visit that is already over is history: a new job must not free it or take it off the calendar\nif (old.slot_id && DateTime.fromFormat(old.slot_id, 'yyyyLLdd-HHmm') <= DateTime.now()) old.slot_id = old.service = '';\nconst lead = { phone: g.phone, stage: old.stage || 'texted', service: old.service || '', offered: old.offered || '', slot_id: old.slot_id || '', misses: Number(old.misses || 0), address: street || old.address || '', last_text: DateTime.now().toISO(), last_call: old.last_call || '' };\n// tell: the owner gets a text every time we promise a person, and for every picture\nconst out = (reply, change = {}, extra = {}) => [{ json: { tell: !!g.picture || ['person', 'urgent'].includes(change.stage), reply, take: '', free: '', before: lead.slot_id, lead: { ...lead, ...change }, ...extra } }];\nconst list = slots => slots.map((s, i) => (i + 1) + ') ' + s.label).join(', ');\nconst offer = (slots, first) => out(first + list(slots) + '. Reply with a number.', { stage: 'offered', offered: slots.map(s => s.slot_id).join(','), misses: 0, service: lead.service });\nconst person = (reply, stage = 'person') => out(reply, { stage });\n\n// Our own text says \"Reply CANCEL VISIT\", so those words cancel whatever the model thinks, when it is down, and after a STOP (then without a text back)\nif (lead.slot_id && /^\\W*cancel (my |the )?(visit|appointment)\\W*$/i.test(g.text)) return out(old.stage === 'stopped' ? '' : 'Your visit is cancelled. Text us any time to book again.', { stage: old.stage === 'stopped' ? 'stopped' : 'cancelled', slot_id: '', offered: '' }, { free: lead.slot_id });\nif (g.stop) return out('You will not get any more texts from us.', { stage: 'stopped' });\nif (old.stage === 'stopped' && g.start) return out('You are back on. What do you need done, and what day suits you?', { stage: 'texted' });\nif (old.stage === 'stopped') return out('', {}, { tell: false });\nif (!g.text) return g.picture ? person('Got your picture, thanks. A person will look at it and text you back today. If you would like a visit, tell me what day suits you.') : out('', {});\nconst t = g.text.toLowerCase();\nconst visit = lead.slot_id && DateTime.fromFormat(lead.slot_id, 'yyyyLLdd-HHmm').toFormat('ccc LLL d, h:mm a');\nconst danger = /(smell|leak)\\w*[^.!?]{0,20}\\bgas\\b|\\bgas\\b[^.!?]{0,12}(leak|smell)|burst|flooding|flooded|gushing|pouring (in|out|from|through)|water everywhere|sewage/.test(t) && !/\\b(no|not|isn't|isnt|stopped)\\b[^.!?]{0,15}(flood|burst|gas|sewage|gushing)|last (week|month|year)|yesterday/.test(t);\nconst urgent = () => person('This sounds urgent, so I am getting a person to call you now. If you smell gas or anyone is in danger, leave the house and call 911 first.', 'urgent');\nif (danger) return urgent();\n// The plumber has to know where to go: an address sent after booking goes on the visit, whatever the model makes of it\nconst more = /\\b(cancel\\w*|call|speak|talk|human|person|move|change|instead|resched\\w*|how much|prices?|cost|charge)\\b|\\?|\\b(mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?\\b|tomorrow|morning|afternoon/.test(t);\nif (visit && !told && !more) {\n  lead.address = street || place(g.text, !old.address) || lead.address;\n  if (lead.address !== (old.address || '')) return out('Thanks, I have put ' + lead.address + ' on your visit, ' + visit + '. If that is not right, send the address again.', { misses: 0 });\n}\nif (!seen) return person('Thanks, I have passed this to the team. A person will text you back today.');\n// Asked for no day, the model tends to answer with today. Today is always \"the soonest you have\".\nconst today = DateTime.now().toFormat('cccc').toLowerCase();\nif (/\\bany ?(day|time)\\b|\\bwhenever\\b/.test(g.text.toLowerCase())) seen.day = '';\nif (seen.day === today && !g.text.toLowerCase().includes(today.slice(0, 3))) seen.day = '';\nif (seen.service) lead.service = String(seen.service).slice(0, 80);\n\n// Nothing but emoji or punctuation: ask once, then hand over\nif (!/[\\p{L}\\p{N}]/u.test(g.text)) { seen.intent = 'unclear'; seen.day = seen.part = ''; seen.choice = 0; seen.emergency = false; }\n// Danger words win even when the model misses them; a slow leak is a normal job\nif (seen.emergency) return urgent();\nif (/^\\W*who('s| is| are|s)? (this|you|dis)/.test(t)) return out('This is Harbor Plumbing. You called us and we missed it. What do you need done, and what day suits you?', {});\nif (/how much|\\bprices?\\b|\\bcost|\\bcharge|\\bquote|\\bestimate|\\brates?\\b|\\bfees?\\b/.test(t) && !(told && g.offered.length)) return person('I do not want to guess a price. A person will text you one today. If you would like a visit as well, just tell me a day.');\nconst where = () => out('I still need the address for your visit, ' + visit + '. For example: 12 Oak Street.', { misses: 1 });\n// \"Sam Lee\" after \"What address?\" is a name, not a wish to be called\nif (seen.intent === 'person' && visit && !lead.address && !lead.misses && !/\\b(call|phone|ring|speak|talk|human|person|someone|somebody|owner|manager|agent)\\b/.test(t)) return where();\nif (seen.intent === 'person') return person('Of course. A person will call you back today.');\nif (seen.intent === 'wrong_number') return out('No problem, sorry about that. You will not hear from us again.', { stage: 'stopped' });\nif (seen.intent === 'cancel') return lead.slot_id\n  ? out('Your visit is cancelled. Text us any time to book again.', { stage: 'cancelled', slot_id: '', offered: '' }, { free: lead.slot_id })\n  : out('There is no visit booked under this number, so nothing to cancel.', {});\n\nconst pick = told;\nif (pick >= 1 && g.offered.length) {\n  const slot = open.find(s => s.slot_id === g.offered[pick - 1]);\n  if (slot) return out('Booked: ' + slot.label + (lead.service ? ', ' + lead.service : '') + (lead.address ? ', at ' + lead.address + '.' : '. What address should we come to?') + ' Reply CANCEL VISIT if your plans change.', { stage: 'booked', slot_id: slot.slot_id, offered: '', misses: 0 }, { take: slot.slot_id, starts: slot.starts, free: lead.slot_id });\n  if (g.offered[pick - 1] && open.length) {\n    const when = id => DateTime.fromFormat(id, 'yyyyLLdd-HHmm').toMillis(), want = when(g.offered[pick - 1]);\n    const near = [...open].sort((a, b) => Math.abs(when(a.slot_id) - want) - Math.abs(when(b.slot_id) - want)).slice(0, 3).sort((a, b) => a.starts.localeCompare(b.starts));\n    return offer(near, 'Sorry, that time was just taken. I still have ');\n  }\n}\nconst set = 'You are all set: ' + visit + (lead.address ? ', at ' + lead.address + '.' : '. What address should we come to?') + ' Reply CANCEL VISIT if your plans change.';\nif (bare && visit) return out(set);\nif (bare && !g.offered.length && open.length) return offer(open.slice(0, 3), 'Here is what I have open: ');\nif (!open.length) return person('We are fully booked this week. A person will text you with the next opening.');\n\n// They added a detail or said thanks, and named no time and no new day: the same times still stand\nconst still = g.offered.map(id => open.find(s => s.slot_id === id)).filter(Boolean);\nconst thanks = /^\\W*(ok|okay|k|yes|yeah|yep|sure|thanks|thank (you|u)|thx|ty|great|perfect|gracias|sounds good)\\b[^\\d?]{0,20}$/.test(t);\nif (thanks && visit && !still.length) return out(set);\nif (still.length && !seen.day && !seen.part && (thanks || seen.intent === 'book')) return offer(still, thanks ? 'Which one works for you? ' : 'Got it. Which one works for you? ');\nif (seen.intent === 'book' || seen.day || seen.part) {\n  const fit = open.filter(s => (!seen.day || s.day === seen.day) && (!seen.part || s.part === seen.part));\n  if (fit.length) return offer(fit.slice(0, 3), 'I can do ');\n  const near = open.filter(s => !seen.part || s.part === seen.part), asked = [seen.day, seen.part].filter(Boolean).join(' ');\n  return offer((near.length ? near : open).slice(0, 3), 'Nothing open ' + asked.replace(/^./, c => /day/.test(asked) ? c.toUpperCase() : c) + ', sorry. The closest I have is ');\n}\nif (seen.intent === 'question' && lead.slot_id) return out('Your visit is booked for ' + DateTime.fromFormat(lead.slot_id, 'yyyyLLdd-HHmm').toFormat('ccc LLL d, h:mm a') + '. If you asked about something else, a person will answer you today.', { stage: 'person' });\nif (seen.intent === 'question') return person('Good question, I do not want to guess. A person will answer you today. If you would like a visit, just tell me a day.');\nif (visit && !lead.address && !lead.misses) return where();\nreturn lead.misses >= 1\n  ? person('Let me get a person to help. They will text you today.')\n  : out('Sorry, I did not get that. What do you need done, and what day suits you?', { misses: lead.misses + 1 });"
       },
       "id": "1e848d5d-f566-5e99-92cc-397e7d6f7426",
       "name": "Decide",
@@ -1063,7 +1067,8 @@
         "end": "={{ DateTime.fromISO($json.starts).plus({ minutes: 90 }).toISO() }}",
         "additionalFields": {
           "summary": "={{ ($json.lead.service || \"Visit\") + \", \" + $json.lead.phone }}",
-          "description": "={{ \"Booked by text. Last message: \" + $(\"Read the reply\").first().json.text }}"
+          "location": "={{ $json.lead.address }}",
+          "description": "={{ \"Booked by text. \" + ($json.lead.address ? \"Address: \" + $json.lead.address + \". \" : \"No address yet, we asked for it. \") + \"Last message: \" + $(\"Read the reply\").first().json.text }}"
         }
       },
       "id": "1030e003-6694-5f59-8455-8dc03271d8cb",
@@ -1248,6 +1253,67 @@
           },
           "conditions": [
             {
+              "id": "beda0f48-16b4-52f3-a826-0904299ed46c",
+              "leftValue": "={{ !!($json.event_id && $json.event_id === $('Find lead').first().json.event_id && $json.address && $json.address !== $('Find lead').first().json.address) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "913d84a2-721c-5efc-a7a7-77de32a6fbef",
+      "name": "New address?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4040,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "event",
+        "operation": "update",
+        "calendar": {
+          "__rl": true,
+          "mode": "list",
+          "value": "primary",
+          "cachedResultName": "Your calendar"
+        },
+        "eventId": "={{ $json.event_id }}",
+        "updateFields": {
+          "location": "={{ $json.address }}",
+          "description": "={{ \"Booked by text. Address: \" + $json.address + \". They wrote: \" + $(\"Read the reply\").first().json.text }}"
+        }
+      },
+      "id": "6ee88a93-f2b0-5232-828c-92a825d6427d",
+      "name": "Add the address",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        4240,
+        560
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
               "id": "e2a2bdad-ffc3-5812-971e-75017d9ec045",
               "leftValue": "={{ !!(() => { try { return $('Did we get it').first().json } catch (e) { return $('Decide').first().json } })().tell }}",
               "rightValue": "",
@@ -1267,7 +1333,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        4040,
+        4440,
         660
       ]
     },
@@ -1277,7 +1343,7 @@
         "operation": "send",
         "from": "={{ $(\"Reply comes in\").first().json.body.To }}",
         "to": "+15550000000",
-        "message": "={{ ($json.stage === \"urgent\" ? \"URGENT. \" : \"\") + ([\"urgent\", \"person\"].includes($json.stage) ? \"Please call \" + $json.phone + \". They wrote: \" : $json.phone + \" sent a picture: \") + $(\"Read the reply\").first().json.text + \" \" + $(\"Read the reply\").first().json.picture }}",
+        "message": "={{ ($(\"Save the lead\").first().json.stage === \"urgent\" ? \"URGENT. \" : \"\") + ([\"urgent\", \"person\"].includes($(\"Save the lead\").first().json.stage) ? \"Please call \" + $(\"Save the lead\").first().json.phone + \". They wrote: \" : $(\"Save the lead\").first().json.phone + \" sent a picture: \") + $(\"Read the reply\").first().json.text + ($(\"Save the lead\").first().json.address ? \" Address: \" + $(\"Save the lead\").first().json.address + \".\" : \"\") + \" \" + $(\"Read the reply\").first().json.picture }}",
         "options": {}
       },
       "id": "988868c3-75c7-548c-924a-55a173640312",
@@ -1285,7 +1351,7 @@
       "type": "n8n-nodes-base.twilio",
       "typeVersion": 1,
       "position": [
-        4240,
+        4640,
         560
       ],
       "disabled": true
@@ -1310,7 +1376,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        4440,
+        4840,
         660
       ]
     }
@@ -1668,6 +1734,17 @@
       "main": [
         [
           {
+            "node": "New address?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add the address": {
+      "main": [
+        [
+          {
             "node": "Needs a person?",
             "type": "main",
             "index": 0
@@ -1824,6 +1901,24 @@
         [
           {
             "node": "Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New address?": {
+      "main": [
+        [
+          {
+            "node": "Add the address",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs a person?",
             "type": "main",
             "index": 0
           }
