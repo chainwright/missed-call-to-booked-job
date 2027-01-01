@@ -35,6 +35,7 @@ The model fills in six fields from the message: what they want, the job, which o
 - A second missed call within six hours does not send a second text. After STOP nothing goes out until they text START.
 - Every time a reply promises a person, the owner gets a text. A picture with no words goes to the owner too.
 - What happens in the weeks after. I installed a fresh n8n 2.50, imported the workflow and moved the dates in its tables, with a stand-in for the model and the calendar step switched off. The first version had three faults a one-day test never showed. It ran out of open times after eight working days. Someone with a visit booked who called again could no longer cancel it by text. And a new job from an old customer went on to delete their finished visit from the calendar. All three are fixed.
+- 3,000 made-up towns where four people text anything at any hour while the stand-in for the model lies or stays silent, and then one of them simply does what the texts say (`tests/anything.mjs`, no n8n needed). In my earlier version "Reply CANCEL VISIT" worked only if the model agreed. With the model down the visit stayed in the calendar, and after a STOP it stayed there without a word. Those two words are now read by code.
 - The model goes down after times were offered. A reply of "1" still books, and so does "the 9am one", and anything else goes to a person.
 
 ## What is switched off
@@ -53,6 +54,6 @@ For a live business, also check Twilio's request signature, since the webhooks h
 
 If you imported a version from before December 31, add a number column called `busy_until` to `missed_call_leads`.
 
-To run the tests: `N8N_WEBHOOKS=https://YOUR-NAME.app.n8n.cloud/webhook python3 tests/hard_messages.py`. `picks.mjs` needs no n8n, only `npm i luxon`.
+To run the tests: `N8N_WEBHOOKS=https://YOUR-NAME.app.n8n.cloud/webhook python3 tests/hard_messages.py`. `picks.mjs` and `anything.mjs` need no n8n, only `npm i luxon`.
 
 MIT license. Built by Roman Pryvrotskyi, [automate-ai.live](https://automate-ai.live).
